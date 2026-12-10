@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تسجيل أصوات حروفي</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:#fff7e6;color:#2b2b2b;padding:14px;max-width:720px;margin-inline:auto}
+h1{font-size:21px;margin:4px 0 6px}
+.tip{background:#fff;border-radius:14px;padding:10px 12px;font-size:14px;line-height:1.7;box-shadow:0 2px 6px #0002}
+.bar{height:10px;background:#ffe0a3;border-radius:6px;margin:10px 0;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#06d6a0;transition:width .3s}
+.card{background:#fff;border-radius:22px;padding:18px;text-align:center;margin:12px 0;box-shadow:0 4px 12px #0003}
+.glyph{font-size:54px;line-height:1.1;color:#fb8500}
+.say{font-size:48px;font-weight:700;margin:6px 0;line-height:1.5}
+.hint{font-size:14px;color:#666}
+.btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+button{font-size:19px;padding:14px 18px;border:0;border-radius:14px;background:#ffb703;cursor:pointer;min-width:100px;font-family:inherit}
+button:active{filter:brightness(.9)} button:disabled{opacity:.4}
+#rec{background:#ef476f;color:#fff;min-width:150px}
+#rec.on{background:#d00000;animation:p 1s infinite}
+@keyframes p{50%{opacity:.6}}
+#dl{background:#06d6a0;width:100%;margin-top:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;margin-top:10px}
+.cell{background:#fff;border-radius:10px;padding:8px 2px;text-align:center;font-size:17px;cursor:pointer;border:2px solid transparent}
+.cell.done{background:#d8f5e6}.cell.cur{border-color:#fb8500}
+#msg{color:#b00020;font-size:14px;min-height:20px;margin-top:6px}
+</style></head><body>
+<h1>🎙️ تسجيل أصوات التطبيق (العربي)</h1>
+<div class="tip">
+١) اضغط <b>سجّل</b> وقول الحرف أو الكلمة بصوت واضح وبسيط (ثانية واحدة تكفي)، وبعدها اضغط <b>وقّف</b>.<br>
+٢) اسمعها، ولو مش حلوة اضغط سجّل تاني.<br>
+٣) لما تخلّص (أو في أي وقت) اضغط <b>تحميل الملفات</b> وابعتلي الملف في المحادثة مع Claude.<br>
+الصوت بيتسجّل على جهازك بس، ومفيش حاجة بتترفع من الصفحة دي.
+</div>
+<div class="bar"><i id="pb"></i></div>
+<div id="cnt" class="hint" style="text-align:center"></div>
+<div class="card">
+  <div class="glyph" id="glyph"></div>
+  <div class="say" id="say"></div>
+  <div class="hint" id="hint"></div>
+  <div class="btns">
+    <button id="prev">◀ السابق</button>
+    <button id="rec">● سجّل</button>
+    <button id="play" disabled>▶ اسمع</button>
+    <button id="next">التالي ▶</button>
+  </div>
+  <div id="msg"></div>
+</div>
+<button id="dl">⬇️ تحميل الملفات المسجّلة</button>
+<div class="grid" id="grid"></div>
+<audio id="au"></audio>
+<script>
+const L=[['أ','أَلِف'],['ب','بَاء'],['ت','تَاء'],['ث','ثَاء'],['ج','جِيم'],['ح','حَاء'],['خ','خَاء'],['د','دَال'],['ذ','ذَال'],['ر','رَاء'],['ز','زَاي'],['س','سِين'],['ش','شِين'],['ص','صَاد'],['ض','ضَاد'],['ط','طَاء'],['ظ','ظَاء'],['ع','عَيْن'],['غ','غَيْن'],['ف','فَاء'],['ق','قَاف'],['ك','كَاف'],['ل','لَام'],['م','مِيم'],['ن','نُون'],['ه','هَاء'],['و','وَاو'],['ي','يَاء']];
+const W=['أَرْنَب','بَطَّة','تُفَّاحَة','ثَعْلَب','جَمَل','حِصَان','خَرُوف','دَجَاجَة','ذُرَة','رَادْيُو','زَرَافَة','سَمَكَة','شَمْس','صَقْر','ضِفْدَع','طَائِرَة','ظَرْف','عِنَب','غَيْمَة','فِيل','قَمَر','كُرَة','لَيْمُون','مَوْز','نَجْمَة','هَدِيَّة','وَرْدَة','يَد','وَرْد','سَمَك'];
+const P=['أَحْسَنْت','مُمْتَاز','بَرَافُو'];
+const ITEMS=[];
+L.forEach(([g,n],i)=>ITEMS.push({g:g,t:n,h:'اسم الحرف'}));
+W.forEach(w=>ITEMS.push({g:'',t:w,h:'كلمة'}));
+P.forEach(p=>ITEMS.push({g:'',t:p,h:'تشجيع (بفرحة!)'}));
+const $=id=>document.getElementById(id);
+const rec={}; let cur=0, mr=null, stream=null, chunks=[], recording=false;
+const au=$('au');
+// ---- IndexedDB (optional persistence) ----
+let db=null;
+try{const q=indexedDB.open('hurufi-rec',1);q.onupgradeneeded=()=>q.result.createObjectStore('c');q.onsuccess=()=>{db=q.result;const tx=db.transaction('c').objectStore('c').getAll();const kq=db.transaction('c').objectStore('c').getAllKeys();tx.onsuccess=()=>{kq.onsuccess=()=>{tx.result.forEach((v,i)=>{rec[kq.result[i]]=v});draw();}}}}catch(e){}
+function save(i){try{if(db)db.transaction('c','readwrite').objectStore('c').put(rec[i],i)}catch(e){}}
+function ext(m){return m.includes('mp4')?'m4a':m.includes('ogg')?'ogg':m.includes('wav')?'wav':'webm'}
+function pickMime(){const c=['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus','audio/webm'];return c.find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))||''}
+function draw(){
+  const it=ITEMS[cur];
+  $('glyph').textContent=it.g;$('say').textContent=it.t;$('hint').textContent='قول: '+it.t+'  —  '+it.h;
+  const done=Object.keys(rec).length;
+  $('pb').style.width=(done/ITEMS.length*100)+'%';
+  $('cnt').textContent='اتسجّل '+done+' من '+ITEMS.length+'  •  رقم '+(cur+1);
+  $('play').disabled=!rec[cur];
+  $('rec').textContent=recording?'■ وقّف':'● سجّل';$('rec').classList.toggle('on',recording);
+  const g=$('grid');g.innerHTML='';
+  ITEMS.forEach((x,i)=>{const d=document.createElement('div');d.className='cell'+(rec[i]?' done':'')+(i===cur?' cur':'');d.textContent=x.g||x.t.replace(/[ً-ْ]/g,'').slice(0,5);d.onclick=()=>{if(!recording){cur=i;draw()}};g.appendChild(d)});
+}
+async function toggle(){
+  $('msg').textContent='';
+  if(recording){mr.stop();return}
+  try{
+    if(!stream)stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+    const mime=pickMime();mr=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);chunks=[];
+    const idx=cur;
+    mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+    mr.onstop=()=>{recording=false;const type=mr.mimeType||mime||'audio/webm';rec[idx]={blob:new Blob(chunks,{type}),type};save(idx);draw();au.src=URL.createObjectURL(rec[idx].blob);au.play().catch(()=>{})};
+    mr.start();recording=true;draw();
+  }catch(e){$('msg').textContent='مقدرتش أفتح الميكروفون. اسمح للمتصفح باستخدام الميكروفون وجرّب تاني.'}
+}
+$('rec').onclick=toggle;
+$('play').onclick=()=>{if(rec[cur]){au.src=URL.createObjectURL(rec[cur].blob);au.play()}};
+$('prev').onclick=()=>{if(!recording&&cur>0){cur--;draw()}};
+$('next').onclick=()=>{if(!recording&&cur<ITEMS.length-1){cur++;draw()}};
+// ---- store-only ZIP ----
+const crcT=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=crcT[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+function zip(files){
+  const enc=new TextEncoder(),parts=[],cd=[];let off=0;
+  files.forEach(f=>{
+    const n=enc.encode(f.name),c=crc(f.data),sz=f.data.length;
+    const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x800,true);h.setUint16(8,0,true);h.setUint32(14,c,true);h.setUint32(18,sz,true);h.setUint32(22,sz,true);h.setUint16(26,n.length,true);
+    parts.push(h.buffer,n,f.data);
+    const d=new DataView(new ArrayBuffer(46));d.setUint32(0,0x02014b50,true);d.setUint16(4,20,true);d.setUint16(6,20,true);d.setUint16(8,0x800,true);d.setUint32(16,c,true);d.setUint32(20,sz,true);d.setUint32(24,sz,true);d.setUint16(28,n.length,true);d.setUint32(42,off,true);
+    cd.push(d.buffer,n);off+=30+n.length+sz;
+  });
+  let cs=0;cd.forEach(x=>cs+=x.byteLength||x.length);
+  const e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...cd,e.buffer],{type:'application/zip'});
+}
+$('dl').onclick=async()=>{
+  const keys=Object.keys(rec).map(Number).sort((a,b)=>a-b);
+  if(!keys.length){$('msg').textContent='لسه مسجّلتش حاجة.';return}
+  const files=[];
+  for(const k of keys){const buf=new Uint8Array(await rec[k].blob.arrayBuffer());files.push({name:'ar_'+String(k).padStart(3,'0')+'.'+ext(rec[k].type),data:buf})}
+  const a=document.createElement('a');a.href=URL.createObjectURL(zip(files));a.download='hurufi_voices.zip';document.body.appendChild(a);a.click();a.remove();
+  $('msg').style.color='#06702f';$('msg').textContent='اتحمّل ملف hurufi_voices.zip ('+keys.length+' تسجيل). ابعته في المحادثة.';
+};
+draw();
+</script></body></html>
