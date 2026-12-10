@@ -11,7 +11,7 @@ h1{font-size:21px;margin:4px 0 6px}
 .bar i{display:block;height:100%;width:0;background:#06d6a0;transition:width .3s}
 .card{background:#fff;border-radius:22px;padding:18px;text-align:center;margin:12px 0;box-shadow:0 4px 12px #0003}
 .glyph{font-size:54px;line-height:1.1;color:#fb8500}
-.say{font-size:48px;font-weight:700;margin:6px 0;line-height:1.5}
+.say{font-size:40px;font-weight:700;margin:6px 0;line-height:1.5}
 .hint{font-size:14px;color:#666}
 .btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
 button{font-size:19px;padding:14px 18px;border:0;border-radius:14px;background:#ffb703;cursor:pointer;min-width:100px;font-family:inherit}
@@ -57,8 +57,13 @@ const ITEMS=[];
 L.forEach(([g,n],i)=>ITEMS.push({g:g,t:n,h:'اسم الحرف'}));
 W.forEach(w=>ITEMS.push({g:'',t:w,h:'كلمة'}));
 P.forEach(p=>ITEMS.push({g:'',t:p,h:'تشجيع (بفرحة!)'}));
+const S1=['أَرْنَبٌ صَغِير يَقْفِزُ قَفْز قَفْز','فِيلٌ كَبِير يَمْشِي دُبْ دُبْ دُبْ','سَمَكَةٌ فِي المَاءِ تَسْبَحُ سَبْح سَبْح','دَجَاجَةٌ تَقُول قُوقُو قُوقُو','خَرُوفٌ نَاعِم يَقُول مَاع مَاع مَاع','وَالقَمَرُ يَقُول تُصْبِحُونَ عَلَى خَيْر'];
+const S2=['نَجْمَةٌ صَغِيرَة تَلْمَعُ فِي السَّمَاء','وَالقَمَرُ يَهْمِس لَيْلَةٌ هَادِئَة','غَيْمَةٌ نَاعِمَة تَحْرُسُ أَحْلَامِي','نَمْ يَا صَغِيرِي تُصْبِحُ عَلَى خَيْر'];
+S1.forEach(x=>ITEMS.push({g:'🎵',t:x,h:'أغنية الحيوانات: بنبرة مرحة'}));
+S2.forEach(x=>ITEMS.push({g:'🌙',t:x,h:'أغنية النوم: بهدوء وبطء'}));
+const START=new URLSearchParams(location.search).get('part')==='2'?61:0;
 const $=id=>document.getElementById(id);
-const rec={}; let cur=0, mr=null, stream=null, chunks=[], recording=false;
+const rec={}; let cur=START, mr=null, stream=null, chunks=[], recording=false;
 const au=$('au');
 // ---- IndexedDB (optional persistence) ----
 let db=null;
@@ -69,13 +74,13 @@ function pickMime(){const c=['audio/webm;codecs=opus','audio/mp4','audio/ogg;cod
 function draw(){
   const it=ITEMS[cur];
   $('glyph').textContent=it.g;$('say').textContent=it.t;$('hint').textContent='قول: '+it.t+'  —  '+it.h;
-  const done=Object.keys(rec).length;
-  $('pb').style.width=(done/ITEMS.length*100)+'%';
-  $('cnt').textContent='اتسجّل '+done+' من '+ITEMS.length+'  •  رقم '+(cur+1);
+  const done=Object.keys(rec).filter(k=>+k>=START).length,tot=ITEMS.length-START;
+  $('pb').style.width=(done/tot*100)+'%';
+  $('cnt').textContent='اتسجّل '+done+' من '+tot+'  •  رقم '+(cur-START+1);
   $('play').disabled=!rec[cur];
   $('rec').textContent=recording?'■ وقّف':'● سجّل';$('rec').classList.toggle('on',recording);
   const g=$('grid');g.innerHTML='';
-  ITEMS.forEach((x,i)=>{const d=document.createElement('div');d.className='cell'+(rec[i]?' done':'')+(i===cur?' cur':'');d.textContent=x.g||x.t.replace(/[ً-ْ]/g,'').slice(0,5);d.onclick=()=>{if(!recording){cur=i;draw()}};g.appendChild(d)});
+  ITEMS.forEach((x,i)=>{if(i<START)return;const d=document.createElement('div');d.className='cell'+(rec[i]?' done':'')+(i===cur?' cur':'');d.textContent=x.g||x.t.replace(/[ً-ْ]/g,'').slice(0,5);d.onclick=()=>{if(!recording){cur=i;draw()}};g.appendChild(d)});
 }
 async function toggle(){
   $('msg').textContent='';
@@ -91,7 +96,7 @@ async function toggle(){
 }
 $('rec').onclick=toggle;
 $('play').onclick=()=>{if(rec[cur]){au.src=URL.createObjectURL(rec[cur].blob);au.play()}};
-$('prev').onclick=()=>{if(!recording&&cur>0){cur--;draw()}};
+$('prev').onclick=()=>{if(!recording&&cur>START){cur--;draw()}};
 $('next').onclick=()=>{if(!recording&&cur<ITEMS.length-1){cur++;draw()}};
 // ---- store-only ZIP ----
 const crcT=(()=>{const t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
@@ -110,12 +115,12 @@ function zip(files){
   return new Blob([...parts,...cd,e.buffer],{type:'application/zip'});
 }
 $('dl').onclick=async()=>{
-  const keys=Object.keys(rec).map(Number).sort((a,b)=>a-b);
+  const keys=Object.keys(rec).map(Number).filter(k=>k>=START).sort((a,b)=>a-b);
   if(!keys.length){$('msg').textContent='لسه مسجّلتش حاجة.';return}
   const files=[];
   for(const k of keys){const buf=new Uint8Array(await rec[k].blob.arrayBuffer());files.push({name:'ar_'+String(k).padStart(3,'0')+'.'+ext(rec[k].type),data:buf})}
-  const a=document.createElement('a');a.href=URL.createObjectURL(zip(files));a.download='hurufi_voices.zip';document.body.appendChild(a);a.click();a.remove();
-  $('msg').style.color='#06702f';$('msg').textContent='اتحمّل ملف hurufi_voices.zip ('+keys.length+' تسجيل). ابعته في المحادثة.';
+  const a=document.createElement('a');a.href=URL.createObjectURL(zip(files));a.download=START?'hurufi_songs.zip':'hurufi_voices.zip';document.body.appendChild(a);a.click();a.remove();
+  $('msg').style.color='#06702f';$('msg').textContent='اتحمّل ملف '+a.download+' ('+keys.length+' تسجيل). ابعته في المحادثة.';
 };
 draw();
 </script></body></html>
